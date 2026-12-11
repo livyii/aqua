@@ -1,0 +1,1129 @@
+--[[
+    FRUTIGER AERO WORLD VISUALS V6  -  "Technicolor Aqua"
+    Standalone Roblox LocalScript.
+    Install in StarterPlayer > StarterPlayerScripts.
+
+    WHAT'S NEW IN V6
+    * Fish redesigned: chubby, cartoon-cute and natural looking, with big
+      shiny eyes, rosy cheeks, a tiny mouth, a wagging fan tail, a dorsal
+      fin and flapping side fins.
+
+    FROM V5
+    * Much more color: iridescent hue-shifting bubbles, rainbow sparkle motes,
+      pastel rainbow light shafts, multicolor petals & leaves, vivid fish,
+      and 6 dolphin pods that each have their own candy color.
+    * NEW: Glossy Aero Orbs (glowing glass spheres that tint the world).
+    * NEW: A big glowing Rainbow arc.
+    * Sunshine-and-aqua lighting (warm sun glow up top, aqua glow below).
+    * Glossier, more colorful control panel with scrolling toggle list.
+    * Still true from V4: ALL EFFECTS OFF -> ON teleports every effect to you,
+      and afterwards they stay where they were placed.
+      Turning a single effect ON also teleports just that effect to you.
+
+    Everything is client-side decoration (nothing changes for other players).
+]]
+
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local GUI_NAME = "FrutigerAeroVisuals"
+
+-- Remove anything left behind by an older version of this script.
+local oldGui = playerGui:FindFirstChild(GUI_NAME)
+if oldGui then oldGui:Destroy() end
+local oldDecor = workspace:FindFirstChild("FrutigerAero_LocalDecor")
+if oldDecor then oldDecor:Destroy() end
+local oldFx = Lighting:FindFirstChild("FrutigerAero_ClientEffects")
+if oldFx then oldFx:Destroy() end
+
+-- Make sure the character exists so the first anchor is under the player.
+do
+    local character = player.Character or player.CharacterAdded:Wait()
+    character:WaitForChild("HumanoidRootPart", 5)
+end
+
+local C = {
+    ocean = Color3.fromRGB(17, 119, 166),
+    blue = Color3.fromRGB(44, 177, 218),
+    cyan = Color3.fromRGB(104, 231, 235),
+    aqua = Color3.fromRGB(135, 245, 226),
+    mint = Color3.fromRGB(180, 255, 222),
+    pale = Color3.fromRGB(235, 255, 252),
+    white = Color3.fromRGB(255, 255, 255),
+    text = Color3.fromRGB(26, 103, 130),
+    softText = Color3.fromRGB(79, 145, 163),
+    glassBlue = Color3.fromRGB(183, 245, 255),
+    pink = Color3.fromRGB(255, 120, 190),
+    sun = Color3.fromRGB(255, 190, 60),
+    lime = Color3.fromRGB(110, 220, 90),
+    violet = Color3.fromRGB(150, 110, 245),
+    coral = Color3.fromRGB(255, 130, 100),
+    magenta = Color3.fromRGB(235, 90, 220),
+}
+
+local function pastel(h) return Color3.fromHSV(h % 1, 0.38, 1) end
+local function vivid(h) return Color3.fromHSV(h % 1, 0.72, 1) end
+
+local RAINBOW = {
+    Color3.fromRGB(255, 85, 105),
+    Color3.fromRGB(255, 160, 60),
+    Color3.fromRGB(255, 232, 80),
+    Color3.fromRGB(110, 235, 110),
+    Color3.fromRGB(80, 215, 255),
+    Color3.fromRGB(110, 140, 255),
+    Color3.fromRGB(190, 120, 255),
+}
+
+local settings = {
+    Bubbles = true,
+    Sparkles = true,
+    SunGlow = true,
+    AquaTint = true,
+    Leaves = true,
+    Fish = true,
+    Dolphins = true,
+    Orbs = true,
+    Rainbow = true,
+}
+local masterEnabled = true
+local connections = {}
+local elapsed = 0
+local rng = Random.new()
+
+----------------------------------------------------------------------
+-- Folders (one folder per effect so each can be removed/added cleanly)
+----------------------------------------------------------------------
+local decorFolder = Instance.new("Folder")
+decorFolder.Name = "FrutigerAero_LocalDecor"
+decorFolder.Parent = workspace
+
+local fxFolder = Instance.new("Folder")
+fxFolder.Name = "FrutigerAero_ClientEffects"
+fxFolder.Parent = Lighting
+
+local groups = {}
+for _, name in ipairs({ "Bubbles", "Sparkles", "SunGlow", "Leaves", "Fish", "Dolphins", "Orbs", "Rainbow" }) do
+    local folder = Instance.new("Folder")
+    folder.Name = name
+    folder.Parent = decorFolder
+    groups[name] = folder
+end
+
+-- Each effect has its own world anchor. Re-anchoring = "teleport to me".
+local anchors = {}
+
+local function getRoot()
+    local character = player.Character
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+----------------------------------------------------------------------
+-- Lighting effects (originals are captured so they can be restored)
+----------------------------------------------------------------------
+local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+local madeAtmosphere = atmosphere == nil
+if not atmosphere then
+    atmosphere = Instance.new("Atmosphere")
+    atmosphere.Name = "AeroLocalAtmosphere"
+    atmosphere.Parent = Lighting
+end
+local oldAtmosphere = {
+    Density = atmosphere.Density,
+    Offset = atmosphere.Offset,
+    Color = atmosphere.Color,
+    Decay = atmosphere.Decay,
+    Glare = atmosphere.Glare,
+    Haze = atmosphere.Haze,
+}
+local oldLighting = {
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    ColorShift_Top = Lighting.ColorShift_Top,
+    ColorShift_Bottom = Lighting.ColorShift_Bottom,
+}
+
+local bloom = Instance.new("BloomEffect")
+bloom.Name = "AeroBloom"
+bloom.Intensity = 0.9
+bloom.Size = 52
+bloom.Threshold = 1.0
+bloom.Parent = fxFolder
+
+local colorFx = Instance.new("ColorCorrectionEffect")
+colorFx.Name = "AeroColor"
+colorFx.Brightness = 0.04
+colorFx.Contrast = 0.05
+colorFx.Saturation = 0.42
+colorFx.TintColor = Color3.fromRGB(215, 250, 255)
+colorFx.Parent = fxFolder
+
+local rays = Instance.new("SunRaysEffect")
+rays.Name = "AeroSunRays"
+rays.Intensity = 0.2
+rays.Spread = 0.95
+rays.Parent = fxFolder
+
+----------------------------------------------------------------------
+-- Part helper
+----------------------------------------------------------------------
+local function makePart(parent, name, shape, size, color, material, transparency)
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Shape = shape or Enum.PartType.Block
+    part.Size = size
+    part.Color = color
+    part.Material = material or Enum.Material.Glass
+    part.Transparency = transparency or 0
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.CastShadow = false
+    part.Parent = parent
+    return part
+end
+
+local BALL = Enum.PartType.Ball
+
+----------------------------------------------------------------------
+-- BUBBLES: iridescent glass spheres that rise, wobble, shift hue, loop
+----------------------------------------------------------------------
+local BUBBLE_SPAN = 46
+local bubbles = {}
+for i = 1, 100 do
+    local size = rng:NextInteger(5, 16) / 10
+    local hue = rng:NextNumber()
+    local part = makePart(
+        groups.Bubbles, "AeroBubble", BALL,
+        Vector3.new(size, size, size),
+        pastel(hue), Enum.Material.Glass, 0.3
+    )
+    part.Reflectance = 0.3
+    local angle = rng:NextNumber() * math.pi * 2
+    local distance = math.sqrt(rng:NextNumber()) * 92
+    bubbles[i] = {
+        part = part,
+        size = size,
+        hue = hue,
+        x = math.cos(angle) * distance,
+        z = math.sin(angle) * distance,
+        y0 = rng:NextNumber() * BUBBLE_SPAN,
+        rise = 0.5 + rng:NextNumber() * 1.1,
+        phase = rng:NextNumber() * math.pi * 2,
+        wobble = 0.8 + rng:NextNumber() * 1.6,
+    }
+end
+
+----------------------------------------------------------------------
+-- SPARKLES: rainbow particle motes
+----------------------------------------------------------------------
+local moteVolume = makePart(groups.Sparkles, "AeroMoteVolume", Enum.PartType.Block, Vector3.new(170, 50, 170), C.white, Enum.Material.SmoothPlastic, 1)
+
+local sparkleEmitter = Instance.new("ParticleEmitter")
+sparkleEmitter.Name = "AeroMotes"
+sparkleEmitter.Shape = Enum.ParticleEmitterShape.Box
+sparkleEmitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+sparkleEmitter.Rate = 75
+sparkleEmitter.Lifetime = NumberRange.new(4, 8)
+sparkleEmitter.Speed = NumberRange.new(0.2, 1.4)
+sparkleEmitter.SpreadAngle = Vector2.new(180, 180)
+sparkleEmitter.LightEmission = 1
+sparkleEmitter.LightInfluence = 0
+sparkleEmitter.Rotation = NumberRange.new(0, 360)
+sparkleEmitter.RotSpeed = NumberRange.new(-50, 50)
+sparkleEmitter.Size = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 0),
+    NumberSequenceKeypoint.new(0.5, 1.1),
+    NumberSequenceKeypoint.new(1, 0),
+})
+sparkleEmitter.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1),
+    NumberSequenceKeypoint.new(0.2, 0.1),
+    NumberSequenceKeypoint.new(0.8, 0.1),
+    NumberSequenceKeypoint.new(1, 1),
+})
+sparkleEmitter.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 170, 225)),
+    ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 240, 150)),
+    ColorSequenceKeypoint.new(0.6, Color3.fromRGB(150, 255, 200)),
+    ColorSequenceKeypoint.new(0.8, Color3.fromRGB(150, 220, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(210, 170, 255)),
+})
+sparkleEmitter.Parent = moteVolume
+
+----------------------------------------------------------------------
+-- SUN GLOW: pastel rainbow light shafts that sway and shift color
+----------------------------------------------------------------------
+local shafts = {}
+for i = 1, 10 do
+    local hue = i / 10
+    local part = makePart(
+        groups.SunGlow, "AeroLightShaft", Enum.PartType.Block,
+        Vector3.new(4 + rng:NextInteger(0, 7), 130, 4 + rng:NextInteger(0, 7)),
+        pastel(hue), Enum.Material.Neon, 0.88
+    )
+    local angle = (i / 10) * math.pi * 2 + rng:NextNumber()
+    local distance = 25 + rng:NextNumber() * 60
+    shafts[i] = {
+        part = part,
+        hue = hue,
+        x = math.cos(angle) * distance,
+        z = math.sin(angle) * distance,
+        yaw = rng:NextNumber() * math.pi * 2,
+        phase = rng:NextNumber() * math.pi * 2,
+    }
+end
+
+----------------------------------------------------------------------
+-- LEAVES & PETALS: multicolor glass petals that spiral and tumble down
+----------------------------------------------------------------------
+local leafColors = {
+    Color3.fromRGB(132, 238, 174), -- mint green
+    Color3.fromRGB(200, 255, 120), -- lime
+    Color3.fromRGB(255, 240, 140), -- lemon
+    Color3.fromRGB(255, 175, 215), -- pink petal
+    Color3.fromRGB(120, 235, 235), -- aqua
+    Color3.fromRGB(255, 185, 150), -- peach
+    Color3.fromRGB(205, 170, 255), -- lilac
+}
+local LEAF_SPAN = 28
+local leaves = {}
+for i = 1, 22 do
+    local part = makePart(
+        groups.Leaves, "AeroLeaf", BALL,
+        Vector3.new(0.5, 0.12, 0.95),
+        leafColors[(i % #leafColors) + 1], Enum.Material.Glass, 0.2
+    )
+    part.Reflectance = 0.15
+    leaves[i] = {
+        part = part,
+        radius = 8 + i * 3.4,
+        speed = 0.12 + rng:NextNumber() * 0.16,
+        phase = rng:NextNumber() * math.pi * 2,
+        fall = 1.4 + rng:NextNumber() * 1.2,
+        y0 = rng:NextNumber() * LEAF_SPAN,
+    }
+end
+
+----------------------------------------------------------------------
+-- FISH: round, chubby, cartoon-cute fish with big shiny eyes, rosy
+-- cheeks, a tiny mouth, a fan tail, a dorsal fin and flapping side fins.
+----------------------------------------------------------------------
+local fishSchool = {}
+-- { body, belly, fins, blush }
+local fishPalette = {
+    { Color3.fromRGB(255, 150, 70),  Color3.fromRGB(255, 232, 180), Color3.fromRGB(255, 105, 60),  Color3.fromRGB(255, 120, 150) }, -- orange
+    { Color3.fromRGB(255, 130, 185), Color3.fromRGB(255, 225, 240), Color3.fromRGB(255, 90, 160),  Color3.fromRGB(255, 90, 130) },  -- pink
+    { Color3.fromRGB(85, 190, 255),  Color3.fromRGB(215, 245, 255), Color3.fromRGB(60, 140, 255),  Color3.fromRGB(255, 130, 170) }, -- blue
+    { Color3.fromRGB(255, 220, 80),  Color3.fromRGB(255, 247, 200), Color3.fromRGB(255, 175, 50),  Color3.fromRGB(255, 130, 130) }, -- yellow
+    { Color3.fromRGB(120, 225, 120), Color3.fromRGB(225, 255, 210), Color3.fromRGB(70, 190, 110),  Color3.fromRGB(255, 140, 160) }, -- green
+    { Color3.fromRGB(175, 135, 255), Color3.fromRGB(235, 220, 255), Color3.fromRGB(135, 95, 245),  Color3.fromRGB(255, 130, 190) }, -- purple
+    { Color3.fromRGB(70, 220, 205),  Color3.fromRGB(215, 255, 248), Color3.fromRGB(40, 175, 190),  Color3.fromRGB(255, 140, 160) }, -- teal
+}
+
+local function makeFish(index)
+    local model = Instance.new("Model")
+    model.Name = ("AeroFish_%02d"):format(index)
+    model.Parent = groups.Fish
+
+    local colors = fishPalette[((index - 1) % #fishPalette) + 1]
+    local plastic = Enum.Material.SmoothPlastic
+    local function part(name, size, color, material, transparency)
+        return makePart(model, name, BALL, size, color, material, transparency)
+    end
+
+    local fish = {}
+    -- Body (faces local +X)
+    fish.body = part("Body", Vector3.new(2.2, 1.7, 1.5), colors[1], plastic, 0)
+    fish.body.Reflectance = 0.12
+    fish.belly = part("Belly", Vector3.new(1.8, 1.1, 1.56), colors[2], plastic, 0)
+    fish.belly.Reflectance = 0.1
+    fish.mouth = part("Mouth", Vector3.new(0.14, 0.14, 0.14), Color3.fromRGB(205, 70, 100), plastic, 0)
+
+    -- Tail: a soft base plus two lobes that wag side to side
+    fish.tailBase = part("TailBase", Vector3.new(0.8, 0.6, 0.5), colors[1], plastic, 0)
+    fish.tailUp = part("TailUp", Vector3.new(0.9, 0.55, 0.14), colors[3], plastic, 0.05)
+    fish.tailLow = part("TailLow", Vector3.new(0.9, 0.55, 0.14), colors[3], plastic, 0.05)
+
+    -- Fins
+    fish.dorsal = part("DorsalFin", Vector3.new(0.8, 0.7, 0.14), colors[3], plastic, 0.05)
+    fish.fins = {
+        part("SideFinL", Vector3.new(0.6, 0.4, 0.12), colors[3], plastic, 0.05),
+        part("SideFinR", Vector3.new(0.6, 0.4, 0.12), colors[3], plastic, 0.05),
+    }
+
+    -- Big cute eyes (white + pupil + shine) and rosy cheeks, one per side
+    fish.eyeWhites, fish.pupils, fish.shines, fish.cheeks = {}, {}, {}, {}
+    for i = 1, 2 do
+        fish.eyeWhites[i] = part("EyeWhite" .. i, Vector3.new(0.5, 0.5, 0.2), C.white, plastic, 0)
+        fish.pupils[i] = part("Pupil" .. i, Vector3.new(0.32, 0.32, 0.14), Color3.fromRGB(25, 40, 70), plastic, 0)
+        fish.shines[i] = part("EyeShine" .. i, Vector3.new(0.12, 0.12, 0.06), C.white, Enum.Material.Neon, 0)
+        fish.cheeks[i] = part("Blush" .. i, Vector3.new(0.3, 0.17, 0.08), colors[4], Enum.Material.Neon, 0.2)
+    end
+
+    local glow = Instance.new("PointLight")
+    glow.Color = colors[1]
+    glow.Brightness = 0.4
+    glow.Range = 7
+    glow.Parent = fish.body
+
+    local angle = rng:NextNumber() * math.pi * 2
+    local distance = 12 + ((index - 1) % 5) * 12
+    fish.center = Vector3.new(math.cos(angle) * distance, 4 + ((index - 1) % 5) * 2.4, math.sin(angle) * distance)
+    fish.radius = 3.5 + ((index - 1) % 3) * 1.2
+    fish.speed = 0.18 + (index % 5) * 0.035
+    fish.phase = index * 1.73
+    return fish
+end
+
+for i = 1, 14 do
+    fishSchool[i] = makeFish(i)
+end
+
+local function placeFish(entry, t, anchor)
+    local angle = t * entry.speed + entry.phase
+    local bob = math.sin(t * 1.8 + entry.phase) * 0.55
+    local pos = anchor + entry.center + Vector3.new(
+        math.cos(angle) * entry.radius,
+        bob,
+        math.sin(angle) * entry.radius
+    )
+    local tangent = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+    local wag = math.sin(t * 7 + entry.phase)
+    local flap = 0.25 + math.sin(t * 5 + entry.phase) * 0.3
+
+    -- local +X is the fish's nose; a tiny body sway makes it feel alive
+    local base = CFrame.lookAt(pos, pos + tangent)
+        * CFrame.Angles(0, math.rad(90), 0)
+        * CFrame.Angles(0, wag * 0.06, 0)
+
+    entry.body.CFrame = base
+    entry.belly.CFrame = base * CFrame.new(0.1, -0.3, 0)
+    entry.mouth.CFrame = base * CFrame.new(1.08, -0.12, 0)
+
+    local tailPivot = base * CFrame.new(-1.0, 0, 0) * CFrame.Angles(0, wag * 0.5, 0)
+    entry.tailBase.CFrame = tailPivot * CFrame.new(-0.1, 0, 0)
+    entry.tailUp.CFrame = tailPivot * CFrame.new(-0.7, 0.3, 0) * CFrame.Angles(0, 0, -0.45)
+    entry.tailLow.CFrame = tailPivot * CFrame.new(-0.7, -0.3, 0) * CFrame.Angles(0, 0, 0.45)
+
+    entry.dorsal.CFrame = base * CFrame.new(-0.15, 0.85, 0) * CFrame.Angles(0, 0, 0.35)
+
+    for i, sign in ipairs({ -1, 1 }) do
+        entry.fins[i].CFrame = base
+            * CFrame.new(0.15, -0.3, 0)
+            * CFrame.Angles(sign * flap, 0, 0)
+            * CFrame.new(-0.1, -0.1, sign * 0.72)
+            * CFrame.Angles(0, 0, 0.3)
+        entry.eyeWhites[i].CFrame = base * CFrame.new(0.62, 0.22, sign * 0.58)
+        entry.pupils[i].CFrame = base * CFrame.new(0.68, 0.2, sign * 0.64)
+        entry.shines[i].CFrame = base * CFrame.new(0.72, 0.28, sign * 0.69)
+        entry.cheeks[i].CFrame = base * CFrame.new(0.5, -0.25, sign * 0.64)
+    end
+end
+
+----------------------------------------------------------------------
+-- DOLPHINS: 6 candy-colored pods x 3 dolphins. Body segments follow the
+-- path a little later than the one in front, so the body bends naturally.
+----------------------------------------------------------------------
+-- { body color, fin/accent color } per pod
+local podColors = {
+    { Color3.fromRGB(80, 225, 240),  Color3.fromRGB(255, 130, 200) }, -- aqua + pink fins
+    { Color3.fromRGB(255, 140, 205), Color3.fromRGB(120, 235, 255) }, -- pink + aqua fins
+    { Color3.fromRGB(180, 140, 255), Color3.fromRGB(255, 235, 120) }, -- lavender + lemon fins
+    { Color3.fromRGB(130, 245, 180), Color3.fromRGB(255, 150, 120) }, -- mint + coral fins
+    { Color3.fromRGB(255, 190, 120), Color3.fromRGB(170, 140, 255) }, -- peach + violet fins
+    { Color3.fromRGB(110, 175, 255), Color3.fromRGB(150, 255, 170) }, -- sky + lime fins
+}
+local BELLY = Color3.fromRGB(240, 252, 255)
+
+-- Body is built along local -Z (forward). dist = distance behind the head.
+local DOLPHIN_SEGS = {
+    { size = Vector3.new(1.7, 1.6, 2.4), dist = 0 },    -- head
+    { size = Vector3.new(2.1, 2.0, 3.0), dist = 2.4 },  -- chest
+    { size = Vector3.new(1.7, 1.6, 2.8), dist = 4.9 },  -- mid
+    { size = Vector3.new(1.2, 1.1, 2.6), dist = 7.1 },  -- rear
+    { size = Vector3.new(0.7, 0.7, 2.2), dist = 9.0 },  -- tail stock
+    { size = Vector3.new(3.4, 0.2, 1.1), dist = 10.6 }, -- flukes
+}
+
+local dolphins = {}
+
+local function makeDolphin(index, path)
+    local model = Instance.new("Model")
+    model.Name = ("AeroDolphin_%02d"):format(index)
+    model.Parent = groups.Dolphins
+
+    local top, accent = path.top, path.accent
+    local function part(name, size, color, material, transparency)
+        local p = makePart(model, name, BALL, size, color, material, transparency)
+        p.Reflectance = 0.25
+        return p
+    end
+
+    local d = path
+    d.segs = {}
+    for i, seg in ipairs(DOLPHIN_SEGS) do
+        local color = (i == #DOLPHIN_SEGS) and accent or top
+        d.segs[i] = part("Seg" .. i, seg.size, color, Enum.Material.Glass, 0.06)
+    end
+    d.beak = part("Beak", Vector3.new(0.6, 0.5, 1.5), top, Enum.Material.Glass, 0.06)
+    d.belly = part("Belly", Vector3.new(1.6, 0.9, 2.5), BELLY, Enum.Material.Glass, 0.1)
+    d.dorsal = part("DorsalFin", Vector3.new(0.22, 1.25, 1.0), accent, Enum.Material.Glass, 0.08)
+    d.flipperL = part("FlipperL", Vector3.new(1.4, 0.16, 0.7), accent, Enum.Material.Glass, 0.08)
+    d.flipperR = part("FlipperR", Vector3.new(1.4, 0.16, 0.7), accent, Enum.Material.Glass, 0.08)
+    d.eyeL = part("EyeL", Vector3.new(0.2, 0.2, 0.2), Color3.fromRGB(28, 77, 102), Enum.Material.SmoothPlastic, 0)
+    d.eyeR = part("EyeR", Vector3.new(0.2, 0.2, 0.2), Color3.fromRGB(28, 77, 102), Enum.Material.SmoothPlastic, 0)
+    d.eyeL.Reflectance = 0
+    d.eyeR.Reflectance = 0
+    d.omega = path.dir * path.speed / path.radius
+    return d
+end
+
+local function dolphinPoint(d, t)
+    local a = d.phase + t * d.omega
+    return d.center + Vector3.new(
+        math.cos(a) * d.radius,
+        math.sin(t * d.bobSpeed + d.bobPhase) * d.bobAmp,
+        math.sin(a) * d.radius
+    )
+end
+
+do
+    local count = 0
+    for pod = 1, 6 do
+        local angle = rng:NextNumber() * math.pi * 2
+        local distance = 10 + rng:NextNumber() * 40
+        local podCenter = Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
+        local radius = 18 + rng:NextNumber() * 14
+        local height = 8 + rng:NextNumber() * 14
+        local speed = 11 + rng:NextNumber() * 4
+        local dir = (rng:NextInteger(0, 1) == 0) and 1 or -1
+        local bobAmp = 3 + rng:NextNumber() * 3
+        local bobSpeed = 0.7 + rng:NextNumber() * 0.4
+        for k = 1, 3 do
+            count += 1
+            dolphins[count] = makeDolphin(count, {
+                top = podColors[pod][1],
+                accent = podColors[pod][2],
+                center = podCenter + Vector3.new(0, height + (k - 2) * 1.5, 0),
+                radius = radius + (k - 2) * 3.2,
+                speed = speed,
+                dir = dir,
+                phase = pod * 1.1 + k * 0.32,
+                bobAmp = bobAmp,
+                bobSpeed = bobSpeed,
+                bobPhase = k * 0.5 + pod,
+            })
+        end
+    end
+end
+
+local function placeDolphin(d, t, anchor)
+    local frames = {}
+    for i, seg in ipairs(DOLPHIN_SEGS) do
+        local ti = t - seg.dist / d.speed
+        local p0 = anchor + dolphinPoint(d, ti)
+        local p1 = anchor + dolphinPoint(d, ti + 0.05)
+        local cf = CFrame.lookAt(p0, p1)
+        if i >= 4 then
+            cf = cf * CFrame.Angles(math.sin(t * 4.5 - i * 0.6 + d.phase) * 0.12 * (i - 3), 0, 0)
+        end
+        frames[i] = cf
+        d.segs[i].CFrame = cf
+    end
+
+    local head, chest = frames[1], frames[2]
+    local flap = math.sin(t * 3 + d.phase) * 0.25
+    d.beak.CFrame = head * CFrame.new(0, -0.15, -1.55)
+    d.belly.CFrame = chest * CFrame.new(0, -0.55, 0)
+    d.dorsal.CFrame = chest * CFrame.new(0, 1.15, 0.4) * CFrame.Angles(math.rad(30), 0, 0)
+    d.flipperL.CFrame = chest * CFrame.new(-1.1, -0.55, -0.5) * CFrame.Angles(0, 0, 0.6 + flap)
+    d.flipperR.CFrame = chest * CFrame.new(1.1, -0.55, -0.5) * CFrame.Angles(0, 0, -0.6 - flap)
+    d.eyeL.CFrame = head * CFrame.new(-0.78, 0.22, -0.55)
+    d.eyeR.CFrame = head * CFrame.new(0.78, 0.22, -0.55)
+end
+
+----------------------------------------------------------------------
+-- AERO ORBS: big glossy glass spheres with a glowing colored core.
+-- They cast soft colored light onto the world.
+----------------------------------------------------------------------
+local orbs = {}
+for i = 1, 14 do
+    local size = rng:NextInteger(30, 80) / 10
+    local hue = i / 14
+    local outer = makePart(groups.Orbs, "OrbGlass", BALL, Vector3.new(size, size, size), pastel(hue), Enum.Material.Glass, 0.45)
+    outer.Reflectance = 0.35
+    local inner = makePart(groups.Orbs, "OrbCore", BALL, Vector3.new(size * 0.45, size * 0.45, size * 0.45), vivid(hue), Enum.Material.Neon, 0.2)
+    local shine = makePart(groups.Orbs, "OrbShine", BALL, Vector3.new(size * 0.17, size * 0.1, size * 0.17), C.white, Enum.Material.Neon, 0.1)
+    local light = Instance.new("PointLight")
+    light.Color = vivid(hue)
+    light.Brightness = 1.1
+    light.Range = 16
+    light.Parent = inner
+
+    local angle = rng:NextNumber() * math.pi * 2
+    local distance = 10 + rng:NextNumber() * 70
+    orbs[i] = {
+        outer = outer, inner = inner, shine = shine, light = light,
+        size = size, hue = hue,
+        x = math.cos(angle) * distance,
+        y = 3 + rng:NextNumber() * 28,
+        z = math.sin(angle) * distance,
+        phase = rng:NextNumber() * math.pi * 2,
+    }
+end
+
+----------------------------------------------------------------------
+-- RAINBOW: a big glowing 7-band arc. It is built once and re-placed
+-- in front of you whenever it is (re)anchored.
+----------------------------------------------------------------------
+local RAINBOW_RADIUS = 70
+local RAINBOW_THICK = 3.2
+local RAINBOW_SEGMENTS = 26
+local rainbowSegs = {}
+for band = 1, 7 do
+    local r = RAINBOW_RADIUS - (band - 1) * RAINBOW_THICK
+    local arcLength = math.pi * r / RAINBOW_SEGMENTS * 1.25
+    for s = 0, RAINBOW_SEGMENTS do
+        local a = math.pi * s / RAINBOW_SEGMENTS
+        local part = makePart(
+            groups.Rainbow, "RainbowBand" .. band, Enum.PartType.Block,
+            Vector3.new(RAINBOW_THICK * 1.02, arcLength, 1.5),
+            RAINBOW[band], Enum.Material.Neon, 0.5
+        )
+        rainbowSegs[#rainbowSegs + 1] = {
+            part = part,
+            localCF = CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a),
+        }
+    end
+end
+
+----------------------------------------------------------------------
+-- Re-anchor ("teleport to me") and visibility
+----------------------------------------------------------------------
+local function reanchor(name)
+    if not groups[name] then return end
+    local root = getRoot()
+    local pos = root and root.Position or anchors[name] or Vector3.new(0, 8, 0)
+    anchors[name] = pos
+
+    if name == "Sparkles" then
+        moteVolume.CFrame = CFrame.new(pos + Vector3.new(0, 18, 0))
+        sparkleEmitter:Clear()
+        sparkleEmitter:Emit(180)
+    elseif name == "Rainbow" then
+        local look = Vector3.new(0, 0, -1)
+        if root then
+            local flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+            if flat.Magnitude > 0.01 then look = flat.Unit end
+        end
+        local base = pos + look * 130 - Vector3.new(0, 6, 0)
+        local cf = CFrame.lookAt(base, base - look)
+        for _, seg in ipairs(rainbowSegs) do
+            seg.part.CFrame = cf * seg.localCF
+        end
+    end
+end
+
+local function reanchorAll()
+    for name in pairs(groups) do
+        reanchor(name)
+    end
+end
+
+local function applySettings()
+    local aero = masterEnabled
+    bloom.Enabled = aero and settings.SunGlow
+    rays.Enabled = aero and settings.SunGlow
+    colorFx.Enabled = aero and settings.AquaTint
+
+    if aero and settings.AquaTint then
+        atmosphere.Density = math.max(oldAtmosphere.Density, 0.2)
+        atmosphere.Offset = 0.2
+        atmosphere.Color = Color3.fromRGB(190, 240, 255)
+        atmosphere.Decay = Color3.fromRGB(110, 200, 235)
+        atmosphere.Glare = 0.3
+        atmosphere.Haze = 0.9
+        -- sunshine-and-aqua: warm light from above, cool aqua from below
+        Lighting.OutdoorAmbient = Color3.fromRGB(150, 215, 240)
+        Lighting.ColorShift_Top = Color3.fromRGB(255, 238, 185)
+        Lighting.ColorShift_Bottom = Color3.fromRGB(120, 225, 255)
+    else
+        for property, value in pairs(oldAtmosphere) do
+            pcall(function() atmosphere[property] = value end)
+        end
+        for property, value in pairs(oldLighting) do
+            pcall(function() Lighting[property] = value end)
+        end
+    end
+
+    -- Hidden effects are un-parented, so they cost nothing while off.
+    for name, folder in pairs(groups) do
+        folder.Parent = (aero and settings[name]) and decorFolder or nil
+    end
+end
+
+----------------------------------------------------------------------
+-- GUI  (glossy glass, rainbow accents, colorful toggles)
+----------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = GUI_NAME
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local function corner(obj, px)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, px)
+    c.Parent = obj
+end
+local function outline(obj, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness
+    s.Transparency = transparency or 0
+    s.Parent = obj
+end
+local function gradient(obj, a, b, rotation)
+    local g = Instance.new("UIGradient")
+    g.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, a), ColorSequenceKeypoint.new(1, b) })
+    g.Rotation = rotation or 90
+    g.Parent = obj
+    return g
+end
+-- White "glass sheen" over the top half of a frame/button.
+local function gloss(obj, radius, strength)
+    local sheen = Instance.new("Frame")
+    sheen.Name = "GlassSheen"
+    sheen.BackgroundColor3 = C.white
+    sheen.BorderSizePixel = 0
+    sheen.Size = UDim2.new(1, -6, 0.5, -3)
+    sheen.Position = UDim2.fromOffset(3, 3)
+    sheen.ZIndex = obj.ZIndex
+    sheen.Active = false
+    sheen.Parent = obj
+    corner(sheen, radius)
+    local g = Instance.new("UIGradient")
+    g.Rotation = 90
+    g.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, strength or 0.35),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    g.Parent = sheen
+    return sheen
+end
+
+local rainbowSequence = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, RAINBOW[1]),
+    ColorSequenceKeypoint.new(0.17, RAINBOW[2]),
+    ColorSequenceKeypoint.new(0.33, RAINBOW[3]),
+    ColorSequenceKeypoint.new(0.5, RAINBOW[4]),
+    ColorSequenceKeypoint.new(0.67, RAINBOW[5]),
+    ColorSequenceKeypoint.new(0.83, RAINBOW[6]),
+    ColorSequenceKeypoint.new(1, RAINBOW[7]),
+})
+
+local toggle = Instance.new("TextButton")
+toggle.Name = "AeroBubbleToggle"
+toggle.Size = UDim2.fromOffset(58, 58)
+toggle.Position = UDim2.new(0, 22, 0.5, -29)
+toggle.BackgroundColor3 = C.white
+toggle.Text = "â—‰"
+toggle.TextColor3 = C.white
+toggle.TextSize = 28
+toggle.Font = Enum.Font.GothamBold
+toggle.AutoButtonColor = false
+toggle.Parent = gui
+corner(toggle, 29)
+outline(toggle, C.white, 2.4, 0.02)
+gradient(toggle, Color3.fromRGB(170, 255, 240), Color3.fromRGB(40, 160, 235), 45)
+gloss(toggle, 26, 0.3)
+
+local PANEL_HEIGHT = 540
+local panel = Instance.new("Frame")
+panel.Name = "AeroGlassPanel"
+panel.Size = UDim2.fromOffset(340, PANEL_HEIGHT)
+panel.Position = UDim2.new(0, 94, 0.5, -PANEL_HEIGHT / 2)
+panel.BackgroundColor3 = C.white
+panel.BackgroundTransparency = 0.1
+panel.Parent = gui
+corner(panel, 25)
+outline(panel, C.white, 2.4, 0.02)
+gradient(panel, Color3.fromRGB(205, 248, 255), Color3.fromRGB(200, 255, 228), 90)
+
+local shadow = Instance.new("ImageLabel")
+shadow.Name = "SoftGlassShadow"
+shadow.BackgroundTransparency = 1
+shadow.Image = "rbxassetid://1316045217"
+shadow.ImageColor3 = C.ocean
+shadow.ImageTransparency = 0.7
+shadow.ScaleType = Enum.ScaleType.Slice
+shadow.SliceCenter = Rect.new(10, 10, 118, 118)
+shadow.Size = UDim2.new(1, 38, 1, 38)
+shadow.Position = UDim2.fromOffset(-19, -19)
+shadow.ZIndex = 0
+shadow.Parent = panel
+
+local header = Instance.new("Frame")
+header.Name = "AeroHeader"
+header.Size = UDim2.new(1, -16, 0, 88)
+header.Position = UDim2.fromOffset(8, 8)
+header.BackgroundColor3 = C.white
+header.Parent = panel
+corner(header, 19)
+outline(header, Color3.fromRGB(225, 255, 255), 1.4, 0.35)
+gradient(header, Color3.fromRGB(110, 250, 235), Color3.fromRGB(30, 130, 225), 0)
+gloss(header, 17, 0.4)
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Position = UDim2.fromOffset(16, 13)
+title.Size = UDim2.new(1, -66, 0, 29)
+title.Font = Enum.Font.GothamBold
+title.Text = "FRUTIGER AERO"
+title.TextColor3 = C.white
+title.TextSize = 20
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+outline(title, Color3.fromRGB(20, 100, 160), 1, 0.7)
+
+local subtitle = Instance.new("TextLabel")
+subtitle.BackgroundTransparency = 1
+subtitle.Position = UDim2.fromOffset(17, 43)
+subtitle.Size = UDim2.new(1, -28, 0, 20)
+subtitle.Font = Enum.Font.GothamMedium
+subtitle.Text = "TECHNICOLOR AQUA  Â·  BUBBLES, DOLPHINS & SUNSHINE âœ§"
+subtitle.TextColor3 = Color3.fromRGB(235, 255, 255)
+subtitle.TextSize = 9
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = header
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(32, 32)
+close.Position = UDim2.new(1, -42, 0, 12)
+close.BackgroundColor3 = C.white
+close.BackgroundTransparency = 0.1
+close.Text = "Ã—"
+close.TextColor3 = C.ocean
+close.TextSize = 23
+close.Font = Enum.Font.GothamBold
+close.AutoButtonColor = false
+close.Parent = header
+corner(close, 16)
+
+-- Rainbow strip under the header
+local strip = Instance.new("Frame")
+strip.Name = "RainbowStrip"
+strip.BackgroundColor3 = C.white
+strip.BorderSizePixel = 0
+strip.Size = UDim2.new(1, -36, 0, 4)
+strip.Position = UDim2.fromOffset(18, 102)
+strip.Parent = panel
+corner(strip, 2)
+do
+    local g = Instance.new("UIGradient")
+    g.Color = rainbowSequence
+    g.Parent = strip
+end
+
+local section = Instance.new("TextLabel")
+section.BackgroundTransparency = 1
+section.Position = UDim2.fromOffset(18, 110)
+section.Size = UDim2.new(1, -36, 0, 21)
+section.Font = Enum.Font.GothamBold
+section.Text = "âœ§  WORLD DECORATIONS"
+section.TextColor3 = C.text
+section.TextSize = 11
+section.TextXAlignment = Enum.TextXAlignment.Left
+section.Parent = panel
+
+local hint = Instance.new("TextLabel")
+hint.BackgroundTransparency = 1
+hint.Position = UDim2.fromOffset(18, 130)
+hint.Size = UDim2.new(1, -36, 0, 17)
+hint.Font = Enum.Font.Gotham
+hint.Text = "Turn ON to bring effects to you  Â·  they stay where placed"
+hint.TextColor3 = C.softText
+hint.TextSize = 9
+hint.TextXAlignment = Enum.TextXAlignment.Left
+hint.Parent = panel
+
+local controls = Instance.new("ScrollingFrame")
+controls.Name = "Controls"
+controls.BackgroundTransparency = 1
+controls.BorderSizePixel = 0
+controls.Position = UDim2.fromOffset(14, 152)
+controls.Size = UDim2.new(1, -28, 0, 318)
+controls.CanvasSize = UDim2.new(0, 0, 0, 0)
+controls.AutomaticCanvasSize = Enum.AutomaticSize.Y
+controls.ScrollingDirection = Enum.ScrollingDirection.Y
+controls.ScrollBarThickness = 4
+controls.ScrollBarImageColor3 = C.blue
+controls.Parent = panel
+local list = Instance.new("UIListLayout")
+list.Padding = UDim.new(0, 7)
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Parent = controls
+
+local function makeToggle(label, key, order, symbol, color)
+    local row = Instance.new("Frame")
+    row.Name = key .. "Row"
+    row.Size = UDim2.new(1, -8, 0, 35)
+    row.BackgroundColor3 = C.white
+    row.BackgroundTransparency = 0.15
+    row.LayoutOrder = order
+    row.Parent = controls
+    corner(row, 12)
+    outline(row, color, 1.2, 0.45)
+
+    local icon = Instance.new("TextLabel")
+    icon.BackgroundTransparency = 1
+    icon.Position = UDim2.fromOffset(10, 0)
+    icon.Size = UDim2.fromOffset(24, 35)
+    icon.Font = Enum.Font.GothamBold
+    icon.Text = symbol
+    icon.TextColor3 = color
+    icon.TextSize = 16
+    icon.Parent = row
+
+    local labelText = Instance.new("TextLabel")
+    labelText.BackgroundTransparency = 1
+    labelText.Position = UDim2.fromOffset(39, 0)
+    labelText.Size = UDim2.new(1, -112, 1, 0)
+    labelText.Font = Enum.Font.GothamMedium
+    labelText.Text = label
+    labelText.TextColor3 = C.text
+    labelText.TextSize = 11
+    labelText.TextXAlignment = Enum.TextXAlignment.Left
+    labelText.Parent = row
+
+    local button = Instance.new("TextButton")
+    button.Name = key .. "Button"
+    button.Size = UDim2.fromOffset(54, 24)
+    button.Position = UDim2.new(1, -64, 0.5, -12)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 9
+    button.TextColor3 = C.white
+    button.AutoButtonColor = false
+    button.Parent = row
+    corner(button, 12)
+    local sheen = gloss(button, 10, 0.45)
+
+    local function refresh()
+        local enabled = settings[key]
+        button.Text = enabled and "ON" or "OFF"
+        button.BackgroundColor3 = enabled and color or Color3.fromRGB(153, 185, 192)
+        sheen.Visible = true
+    end
+    button.Activated:Connect(function()
+        settings[key] = not settings[key]
+        refresh()
+        applySettings()
+        if settings[key] and masterEnabled then
+            reanchor(key) -- teleport this effect to the player
+        end
+    end)
+    refresh()
+end
+
+makeToggle("Iridescent rising bubbles", "Bubbles", 1, "â—Œ", C.cyan)
+makeToggle("Rainbow sparkle motes", "Sparkles", 2, "âœ§", C.pink)
+makeToggle("Sunshine rays & light shafts", "SunGlow", 3, "â˜¼", C.sun)
+makeToggle("Aqua sunshine color glow", "AquaTint", 4, "â—ˆ", C.blue)
+makeToggle("Glossy Aero orbs", "Orbs", 5, "â—", C.magenta)
+makeToggle("Giant rainbow", "Rainbow", 6, "âŒ’", C.coral)
+makeToggle("Petals & leaves", "Leaves", 7, "â§", C.lime)
+makeToggle("Cute little fish", "Fish", 8, "â™¡", Color3.fromRGB(255, 150, 80))
+makeToggle("Dolphin pods (18)", "Dolphins", 9, "â‰‹", C.violet)
+
+local master = Instance.new("TextButton")
+master.Name = "MasterEffects"
+master.Size = UDim2.new(1, -28, 0, 37)
+master.Position = UDim2.new(0, 14, 1, -54)
+master.BackgroundColor3 = C.white
+master.Text = "âœ¦   ALL EFFECTS  Â·  ON"
+master.TextColor3 = C.white
+master.TextSize = 11
+master.Font = Enum.Font.GothamBold
+master.AutoButtonColor = false
+master.Parent = panel
+corner(master, 18)
+outline(master, C.white, 1.4, 0.4)
+local masterGradient = gradient(master, Color3.fromRGB(120, 255, 205), Color3.fromRGB(30, 150, 230), 0)
+gloss(master, 16, 0.4)
+
+local footer = Instance.new("TextLabel")
+footer.BackgroundTransparency = 1
+footer.Position = UDim2.new(0, 12, 1, -15)
+footer.Size = UDim2.new(1, -24, 0, 10)
+footer.Font = Enum.Font.GothamMedium
+footer.Text = "LOCAL VISUALS ONLY   Â·   MADE OF LIGHT & WATER"
+footer.TextColor3 = C.softText
+footer.TextTransparency = 0.1
+footer.TextSize = 7
+footer.Parent = panel
+
+local function updateMasterButton()
+    master.Text = masterEnabled and "âœ¦   ALL EFFECTS  Â·  ON" or "âœ§   ALL EFFECTS  Â·  OFF"
+    masterGradient.Color = masterEnabled
+        and ColorSequence.new(Color3.fromRGB(120, 255, 205), Color3.fromRGB(30, 150, 230))
+        or ColorSequence.new(Color3.fromRGB(175, 200, 205), Color3.fromRGB(120, 150, 160))
+end
+master.Activated:Connect(function()
+    masterEnabled = not masterEnabled
+    updateMasterButton()
+    applySettings()
+    if masterEnabled then
+        reanchorAll() -- teleport every effect to the player, then they stay put
+    end
+end)
+
+local function showPanel(show)
+    panel.Visible = show
+    toggle.Text = show and "â—Œ" or "â—‰"
+end
+toggle.Activated:Connect(function() showPanel(not panel.Visible) end)
+close.Activated:Connect(function() showPanel(false) end)
+
+-- Drag from the header; works with mouse and touch.
+do
+    local dragging = false
+    local dragStart
+    local startPosition
+    header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = panel.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- Animation. Each effect moves around ITS OWN fixed anchor, so walking
+-- around never drags effects along - only re-enabling them does.
+----------------------------------------------------------------------
+local function active(name)
+    return masterEnabled and settings[name]
+end
+
+connections.Render = RunService.RenderStepped:Connect(function(dt)
+    elapsed += dt
+
+    if active("Bubbles") then
+        local anchor = anchors.Bubbles
+        for _, b in ipairs(bubbles) do
+            local raw = (b.y0 + elapsed * b.rise) % BUBBLE_SPAN
+            local t = raw / BUBBLE_SPAN
+            local fade = math.min(1, math.sin(t * math.pi) * 3)
+            b.part.Transparency = 1 - 0.7 * fade
+            b.part.Color = Color3.fromHSV((b.hue + elapsed * 0.04) % 1, 0.4, 1) -- iridescent shimmer
+            local wobbleX = math.sin(elapsed * 0.9 + b.phase) * b.wobble
+            local wobbleZ = math.cos(elapsed * 0.7 + b.phase) * b.wobble
+            b.part.Position = anchor + Vector3.new(b.x + wobbleX, raw - 4, b.z + wobbleZ)
+            local pulse = 1 + math.sin(elapsed * 2 + b.phase) * 0.04
+            b.part.Size = Vector3.new(b.size, b.size, b.size) * pulse
+        end
+    end
+
+    if active("SunGlow") then
+        local anchor = anchors.SunGlow
+        for _, s in ipairs(shafts) do
+            local sway = math.sin(elapsed * 0.25 + s.phase) * 0.05
+            s.part.CFrame = CFrame.new(anchor + Vector3.new(s.x, 50, s.z))
+                * CFrame.Angles(0, s.yaw, 0)
+                * CFrame.Angles(0, 0, math.rad(14) + sway)
+            s.part.Transparency = 0.88 + math.sin(elapsed * 0.6 + s.phase) * 0.04
+            s.part.Color = pastel(s.hue + elapsed * 0.02)
+        end
+    end
+
+    if active("Orbs") then
+        local anchor = anchors.Orbs
+        for _, o in ipairs(orbs) do
+            local pos = anchor + Vector3.new(
+                o.x + math.sin(elapsed * 0.3 + o.phase) * 2.5,
+                o.y + math.sin(elapsed * 0.6 + o.phase) * 1.8,
+                o.z + math.cos(elapsed * 0.25 + o.phase) * 2.5
+            )
+            o.outer.Position = pos
+            o.inner.Position = pos
+            o.shine.Position = pos + Vector3.new(-o.size * 0.18, o.size * 0.22, -o.size * 0.12)
+            local h = o.hue + elapsed * 0.03
+            o.outer.Color = pastel(h)
+            o.inner.Color = vivid(h)
+            o.light.Color = vivid(h)
+        end
+    end
+
+    if active("Leaves") then
+        local anchor = anchors.Leaves
+        for _, l in ipairs(leaves) do
+            local fallen = (l.y0 + elapsed * l.fall) % LEAF_SPAN
+            local t = fallen / LEAF_SPAN
+            local angle = elapsed * l.speed + l.phase
+            local pos = anchor + Vector3.new(
+                math.cos(angle) * l.radius,
+                LEAF_SPAN - fallen,
+                math.sin(angle) * l.radius
+            )
+            l.part.CFrame = CFrame.new(pos)
+                * CFrame.Angles(elapsed * 0.7 + l.phase, angle, math.sin(elapsed * 1.3 + l.phase) * 0.8)
+            l.part.Transparency = 1 - 0.8 * math.min(1, math.sin(t * math.pi) * 3)
+        end
+    end
+
+    if active("Fish") then
+        local anchor = anchors.Fish
+        for _, entry in ipairs(fishSchool) do
+            placeFish(entry, elapsed, anchor)
+        end
+    end
+
+    if active("Dolphins") then
+        local anchor = anchors.Dolphins
+        for _, d in ipairs(dolphins) do
+            placeDolphin(d, elapsed, anchor)
+        end
+    end
+end)
+
+local function cleanup()
+    for _, connection in pairs(connections) do
+        if connection then connection:Disconnect() end
+    end
+    for _, folder in pairs(groups) do
+        folder:Destroy()
+    end
+    if decorFolder then decorFolder:Destroy() end
+    if fxFolder then fxFolder:Destroy() end
+    if atmosphere and atmosphere.Parent then
+        if madeAtmosphere then
+            atmosphere:Destroy()
+        else
+            for property, value in pairs(oldAtmosphere) do
+                pcall(function() atmosphere[property] = value end)
+            end
+        end
+    end
+    for property, value in pairs(oldLighting) do
+        pcall(function() Lighting[property] = value end)
+    end
+end
+
+gui.Destroying:Connect(cleanup)
+applySettings()
+reanchorAll()
